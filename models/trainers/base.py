@@ -377,7 +377,7 @@ class BasicTrainer(nn.Module):
         novel_view: bool = False
     ) -> dataclass_camera:
         camtoworlds = camtoworlds_gt = camera_infos["camera_to_world"]
-        
+        # 新视角渲染会跳过相机位姿微调，使用原始位姿
         if "CamPosePerturb" in self.models.keys() and not novel_view:
             camtoworlds = self.models["CamPosePerturb"](camtoworlds, image_ids)
 
@@ -687,7 +687,7 @@ class BasicTrainer(nn.Module):
             extra_diff_weight = 1.0
         
         simloss = 1 - self.ssim(gt_rgb.permute(2, 0, 1)[None, ...], predicted_rgb.permute(2, 0, 1)[None, ...])
-        #need to adjust the parameters for your set of scenarios
+        #need to adjust the parameters for your set of scenarios 根据场景的EIG值调整EIG到rgb损失权重的映射关系
         if "gain" in image_infos and image_infos["diffusion_type"] in ["EIGent"] and self.step < 20000: 
             gain_th_low = 0.05
             gain_th_high = 0.2

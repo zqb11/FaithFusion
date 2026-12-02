@@ -242,7 +242,7 @@ class AffineTransform(nn.Module):
         torch.nn.init.zeros_(self.decoder[2].bias)
     
     def forward(self, image_infos):
-        if "diffusion_img_idx" in image_infos:
+        if "diffusion_img_idx" in image_infos:# 优先按扩散修复图像索引选择外观编码
             embedding = self.embedding(image_infos["diffusion_img_idx"])
         elif "img_idx" in image_infos:
             embedding = self.embedding(image_infos["img_idx"])

@@ -1,4 +1,6 @@
 #!/bin/bash
+# gs训练+视角外推渲染，是渐进融合第一步
+
 ROOT_DIR="$PWD"
 scene_idx=5
 data_type="valid"

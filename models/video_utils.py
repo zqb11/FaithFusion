@@ -543,7 +543,7 @@ def render_novel_views_uncertainty(trainer, render_data: list, save_path: str, f
             camera_infos=frame_data["cam_infos"],
             novel_view=True,
             compute_uncertainty=compute_uncertainty
-        )
+        )# 目标视角渲染
         
         # Extract RGB image and mask
         rgb = outputs["rgb"].detach().cpu().numpy().clip(

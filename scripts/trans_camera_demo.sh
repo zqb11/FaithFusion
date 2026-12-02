@@ -1,7 +1,9 @@
 #!/bin/bash
-
+# gs的训练+跨视角渲染，用于准备EIGent训练数据
+source /home/zqb/anaconda3/etc/profile.d/conda.sh
+conda activate faithfusion
 # List of scenes to process
-scene_list=($(seq 1 2))
+scene_list=($(seq 0 6))
 start_idx=0
 end_idx=-1
 
@@ -21,7 +23,7 @@ for ((i = 0; i < num_gpus; i++)); do
     task_pids[$i]=0
 done
 
-# Waymo dataset configuration
+# DeepAccident processed data, loaded with the existing Waymo-format loader
 # Processed cameras:
 #   idx    camera           original size
 #    0    front_camera       (1920, 1280)
@@ -65,16 +67,16 @@ while [ $task_index -lt ${#scene_list[@]} ]; do
 
             source_dir="work_dirs/train/diffusion_pair/id_${scene_idx_str}_cam_${train_cam_id}_${start_idx}_${end_idx}/"
             source_switch_dir="work_dirs/train/diffusion_pair/id_${scene_idx_str}_cam_${train_cam_id}_${start_idx}_${end_idx}/switch_camera/"
-            
+            # gs训练
             if [ ! -e  "$source_dir/checkpoint_final.pth" ]; then
-                base_command+="CUDA_VISIBLE_DEVICES=$gpu_index python $ROOT_DIR/tools/train.py --config_file configs/faithfusion/streetgs_trans_cam.yaml \
+                base_command+="CUDA_VISIBLE_DEVICES=$gpu_index python $ROOT_DIR/tools/train.py --config_file configs/faithfusion/omnire_trans_cam.yaml \
                     --output_root work_dirs/train/ --project diffusion_pair --skip_video_output \
-                    --run_name id_${scene_idx_str}_cam_${train_cam_id}_${start_idx}_${end_idx} data.pixel_source.load_smpl=False \
+                    --run_name id_${scene_idx_str}_cam_${train_cam_id}_${start_idx}_${end_idx} data.pixel_source.load_smpl=True \
                     data.scene_idx=${scene_idx_str} data.start_timestep=${start_idx} data.end_timestep=${end_idx} \
-                    data.pixel_source.downscale_when_loading=${render_cameras_str} data.pixel_source.cameras=[${train_cam_id}] \
-                    data.data_root=data/waymo/processed/train trainer.optim.num_iters=30000 &&" 
+                    data.pixel_source.downscale_when_loading=${train_cameras_str} data.pixel_source.cameras=[${train_cam_id}] \
+                    data.data_root=data/deepaccident/processed/mini trainer.optim.num_iters=30000 &&"
             fi
-            
+            # gs在目标视角渲染
             if [ ! -e  "$source_switch_dir/cam${train_cam_id}_to_cam${render_cam_id}/*.pt" ]; then
                 base_command+="CUDA_VISIBLE_DEVICES=$gpu_index python $ROOT_DIR/tools/eval.py \
                     --resume_from work_dirs/train/diffusion_pair/id_${scene_idx_str}_cam_${train_cam_id}_${start_idx}_${end_idx}/checkpoint_final.pth \

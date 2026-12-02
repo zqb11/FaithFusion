@@ -152,7 +152,7 @@ logging:
   save_seperate_video: True # whether to save seperate videos for each scene
   
 diffusion:
-  fix_model: EIGent #difix, EIGent
+  fix_model: EIGent # 可选图像修复模型，如difix, EIGent
   diffusion_fusion: True # use diffusion fusion
   base_render_per_frame: 51 # Because of the VideoPainter dataloader buffer problem
   infer_frame_num: 49
@@ -162,4 +162,4 @@ diffusion:
   difix_start_step: 3000
   difix_fix_interval: 2000
   gain_th: 0.1 # EIGent fully generated threshold
-  use_VDM: False #Whether to use video diffuison to maintain consistency
+  use_VDM: False #Whether to use video diffuison to maintain consistency是否使用视频修复模型

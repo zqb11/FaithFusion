@@ -13,6 +13,9 @@ data/argoverse
 data/nuscenes
 data/kitti
 data/nuplan
+data/deepaccident
+smpl_models
+/VideoPainter-master/
 vscode_debugs
 debug/
 .vscode

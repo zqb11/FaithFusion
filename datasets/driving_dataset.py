@@ -100,7 +100,7 @@ class DrivingDataset(SceneDataset):
             self.test_timesteps,
             self.train_indices,
             self.test_indices,
-        ) = self.split_train_test()
+        ) = self.split_train_test()# 按相机视角（也可以按时间步）划分训练测试集，得到训练测试图像索引
 
         # ---- create split wrappers ---- #
         image_sets = self.build_split_wrapper()
@@ -709,7 +709,7 @@ class DrivingDataset(SceneDataset):
                 )
                 valid_mask = valid_mask | current_valid_mask
         return valid_mask
-
+    # 按相机视角（也可以按时间步）划分训练测试集，得到训练测试图像索引
     def split_train_test(self):
         if self.data_cfg.pixel_source.test_image_stride != 0:
             test_timesteps = np.arange(
@@ -717,13 +717,13 @@ class DrivingDataset(SceneDataset):
                 self.data_cfg.pixel_source.test_image_stride,
                 self.num_img_timesteps,
                 1,
-            )
+            )# 根据测试步长选择测试时间步
         else:
-            test_timesteps = []
+            test_timesteps = []# 若没有测试步长，测试时间步为空
         train_timesteps = np.array(
             [i for i in range(self.num_img_timesteps) if i not in test_timesteps]
-        )
-        if "test_cameras" in self.data_cfg.pixel_source:
+        )# 训练时间步：所有时间步中不在测试时间步中的时间步
+        if "test_cameras" in self.data_cfg.pixel_source:# 如果指定测试视角，测试时间步就是训练时间步
             test_timesteps = train_timesteps
         
         logger.info(
@@ -737,26 +737,26 @@ class DrivingDataset(SceneDataset):
         train_indices, test_indices = [], []
         self.diffusion_img_id = {}
         global_img_id = 1 #其他相机id均是0
-        for t in range(self.num_img_timesteps):
-            if t in train_timesteps:
-                for cam in range(self.pixel_source.num_cams):
-                    if "train_cameras" in self.data_cfg.pixel_source:
+        for t in range(self.num_img_timesteps):# 遍历所有时间步
+            if t in train_timesteps:# 若当前时间步在训练时间步中
+                for cam in range(self.pixel_source.num_cams):# 遍历相机
+                    if "train_cameras" in self.data_cfg.pixel_source:# 筛选训练相机
                         if self.pixel_source.camera_list[cam] not in self.data_cfg.pixel_source.train_cameras:
                             continue
                     cur_indices = t * self.pixel_source.num_cams + cam
-                    train_indices.append(cur_indices)
+                    train_indices.append(cur_indices)# 训练图像索引：时间步优先，再按相机顺序排列
                     if self.pixel_source.camera_list[cam] == 0 and hasattr(self, 'seg_list') and cur_indices in self.seg_list:
                         self.diffusion_img_id[cur_indices] = {}
                         for step_id, rgb_info in self.diffusion_rgb[cur_indices].items():
                             self.diffusion_img_id[cur_indices][step_id] = global_img_id
                             global_img_id += 1
                             train_indices.append(cur_indices)
-            if t in test_timesteps:
+            if t in test_timesteps:# 若当前时间步在测试时间步中
                 for cam in range(self.pixel_source.num_cams):
-                    if "test_cameras" in self.data_cfg.pixel_source:
+                    if "test_cameras" in self.data_cfg.pixel_source:# 筛选测试相机
                         if self.pixel_source.camera_list[cam] not in self.data_cfg.pixel_source.test_cameras:
                             continue
-                    test_indices.append(t * self.pixel_source.num_cams + cam)
+                    test_indices.append(t * self.pixel_source.num_cams + cam)# 测试图像索引
         logger.info(f"Number of train indices: {len(train_indices)}")
         logger.info(f"Train indices: {train_indices}")
         logger.info(f"Number of test indices: {len(test_indices)}")
@@ -765,7 +765,7 @@ class DrivingDataset(SceneDataset):
         # Again, training and testing indices are indices into the full dataset
         # train_indices are img indices, so the length is num_cams * num_train_timesteps
         # but train_timesteps are timesteps, so the length is num_train_timesteps (len(unique_train_timestamps))
-        return train_timesteps, test_timesteps, train_indices, test_indices
+        return train_timesteps, test_timesteps, train_indices, test_indices# 返回训练时间步、测试时间步、训练图像索引、测试图像索引
     
     def project_lidar_pts_on_images(self, delete_out_of_view_points=True):
         """

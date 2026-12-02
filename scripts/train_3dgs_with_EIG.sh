@@ -1,16 +1,18 @@
 #!/bin/bash
-
+# gs-diffusion渐进融合训练
+source /home/zqb/anaconda3/etc/profile.d/conda.sh
+conda activate faithfusion
 ROOT_DIR="$PWD"
 scene_idx=5
 data_type="valid"
-start_timestep=120 # start frame index for training
-end_timestep=159 # end frame index, -1 for the last frame
+start_timestep=0 # start frame index for training
+end_timestep=-1 # end frame index, -1 for the last frame
 output_root="work_dirs/faithfusion/"
 project="train_with_EIG_demo"
 expname="id_0_cam_${scene_idx}_${start_timestep}_${end_timestep}"
-moving_step_size=1.0
-fix_start_step=3000
-fix_interval=2000
+moving_step_size=1.0 # 每到修复时向外增加的平移距离
+fix_start_step=3000 # 修复开始步数
+fix_interval=2000 # 修复间隔步数
 
 python $ROOT_DIR/tools/train_with_gen.py \
     --config_file configs/faithfusion/streetgs_with_gen.yaml \

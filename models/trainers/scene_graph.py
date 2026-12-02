@@ -50,20 +50,20 @@ class MultiTrainer(BasicTrainer):
                 )
                 
             if class_name in self.misc_classes_keys:
-                if self.diffusion_fusion:
+                if self.diffusion_fusion:# 是否将diffusion修复的图像融合到gs训练中
                     if self.diffusion_used_times == 0 and "Affine" in self.model_config:
                         images_nums = self.num_full_images
                     else:
                         images_nums = self.diffusion_used_times + 1
                 else:
-                    images_nums = self.num_full_images
+                    images_nums = self.num_full_images# affine和camera_pose参数表行数
                
                 model = import_str(model_cfg.type)(
                     class_name=class_name,
                     **model_cfg.get('params', {}),
                     n=images_nums,
                     device=self.device
-                ).to(self.device)
+                ).to(self.device)# 初始化affine和camera_pose参数表
 
             self.models[class_name] = model
             
@@ -297,7 +297,7 @@ class MultiTrainer(BasicTrainer):
         outputs["rgb_sky"] = sky_model(image_infos)
         outputs["rgb_sky_blend"] = outputs["rgb_sky"] * (1.0 - outputs["opacity"])
         
-        # affine transformation
+        # affine transformation 新视角渲染也进行仿射变换：用目标图像索引去查训练图像参数表作为目标图像仿射变换参数？
         outputs["rgb"] = self.affine_transformation(
             outputs["rgb_gaussians"] + outputs["rgb_sky"] * (1.0 - outputs["opacity"]), image_infos
         )

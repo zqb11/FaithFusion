@@ -439,14 +439,14 @@ def do_evaluation(
                 if len(render_traj) != 1 :
                     raise ValueError("switch_camera only support trans cam")
                 trainer.initialize_optimizer_uncertainty()
-            render_train_views_uncertainty(trainer=trainer, dataset=dataset.train_image_set)
+            render_train_views_uncertainty(trainer=trainer, dataset=dataset.train_image_set)# 训练视角提供的信息
         for traj_type, traj in render_traj.items():
             # Prepare rendering data
             if traj_type == "lane_shift":
                 EIGent_output_dist = render_novel_cfg["lane_shift_dist"]
                 render_data = prepare_EIGent_render_data(trainer, dataset.train_image_set, EIGent_output_dist)
             elif traj_type == "switch_camera":
-                render_data = prepare_test_render_data(trainer, dataset.test_image_set)
+                render_data = prepare_test_render_data(trainer, dataset.test_image_set)# 准备目标相机和目标图像信息
             else:
                 render_data = dataset.prepare_novel_view_render_data(traj)
             
@@ -461,7 +461,7 @@ def do_evaluation(
                 render_novel_views_uncertainty(
                     trainer, render_data, save_img_path,
                     fps=render_novel_cfg.get("fps", cfg.render.fps)
-                )
+                )# 目标视角提供的信息
             else:
                 render_novel_views(
                     trainer, render_data, save_path,
@@ -490,13 +490,13 @@ def main(args):
     # build dataset
     dataset = DrivingDataset(data_cfg=cfg.data)
 
-    # setup trainer
+    # setup trainer初始化高斯场景图，包括affine和camera_pose参数表
     trainer = import_str(cfg.trainer.type)(
         **cfg.trainer,
         num_timesteps=dataset.num_img_timesteps,
         model_config=cfg.model,
         num_train_images=len(dataset.train_image_set),
-        num_full_images=len(dataset.full_image_set),
+        num_full_images=len(dataset.full_image_set),# 完整图像数=训练图像数+测试图像数
         test_set_indices=dataset.test_timesteps,
         scene_aabb=dataset.get_aabb().reshape(2, 3),
         device=device,
@@ -504,7 +504,7 @@ def main(args):
         diffusion_used_times=len(dataset.train_indices) - len(dataset.train_timesteps),
     )
     
-    # Resume from checkpoint
+    # Resume from checkpoint高斯场景图导入gs训练权重
     trainer.resume_from_checkpoint(
         ckpt_path=args.resume_from,
         load_only_model=True
