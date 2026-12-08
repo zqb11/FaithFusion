@@ -86,7 +86,7 @@ class SMPLNodes(RigidNodes):
         self.instances_fv    = instances_fv                            # (num_frame, num_instances)
     
         self.template = SMPLTemplate(
-            smpl_model_path="smpl_models/SMPL_NEUTRAL.pkl",
+            smpl_model_path="ckpts/smpl_models/SMPL_NEUTRAL.pkl",
             num_human=smpl_betas.shape[0],
             init_beta=smpl_betas,
             cano_pose_type="da_pose",
@@ -542,7 +542,7 @@ class SMPLNodes(RigidNodes):
             torch.zeros(self.num_frames, self.num_instances, 23, 4, device=self.device)
         )
         self.template = SMPLTemplate(
-            smpl_model_path="smpl_models/SMPL_NEUTRAL.pkl",
+            smpl_model_path="ckpts/smpl_models/SMPL_NEUTRAL.pkl",
             num_human=self.num_instances,
             init_beta=torch.zeros(self.num_instances, 10, device=self.device),
             cano_pose_type="da_pose",

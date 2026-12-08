@@ -1,10 +1,14 @@
 #!/bin/bash
 # gs-diffusion渐进融合训练
 set -e
-source /home/zqb/anaconda3/etc/profile.d/conda.sh
+# 假设 conda 已经在你的 PATH 中
+CONDA_BASE=$(conda info --base)
+source "$CONDA_BASE/etc/profile.d/conda.sh"
 conda activate faithfusion
 
 ROOT_DIR="$PWD"
+# 导出模块搜索路径为项目根目录                                                                                        
+export PYTHONPATH="$ROOT_DIR:$PYTHONPATH"
 
 start_timestep=0
 end_timestep=-1
@@ -19,7 +23,7 @@ for scene_idx in 0 1 2 3 4 5 6; do
     expname="id_0_cam_${scene_idx}_${start_timestep}_${end_timestep}"
 
     python "$ROOT_DIR/tools/train_with_gen.py" \
-        --config_file configs/faithfusion/omnire_with_difix.yaml \
+        --config_file configs/faithfusion/omnire_with_gen.yaml \
         --output_root "$output_root" \
         --project "$project" \
         --run_name "$expname" \

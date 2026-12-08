@@ -442,9 +442,11 @@ def render_novel_views(trainer, render_data: list, save_path: str, fps: int = 30
         for frame_data in render_data:
             # Move data to GPU
             for key, value in frame_data["cam_infos"].items():
-                frame_data["cam_infos"][key] = value.cuda(non_blocking=True)
+                if isinstance(value, Tensor):
+                    frame_data["cam_infos"][key] = value.cuda(non_blocking=True)
             for key, value in frame_data["image_infos"].items():
-                frame_data["image_infos"][key] = value.cuda(non_blocking=True)
+                if isinstance(value, Tensor):
+                    frame_data["image_infos"][key] = value.cuda(non_blocking=True)
             
             # Perform rendering
             outputs = trainer(

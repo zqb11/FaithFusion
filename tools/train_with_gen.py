@@ -245,7 +245,7 @@ def main(args):
         trainer.resume_from_checkpoint(
             ckpt_path=args.resume_from,
             load_only_model=True
-        )
+        )# only load model parameters and global step
         logger.info(
             f"Resuming training from {args.resume_from}, starting at step {trainer.step}"
         )
@@ -283,7 +283,7 @@ def main(args):
     if cfg.render.vis_error:
         render_keys.insert(render_keys.index("rgbs") + 1, "rgb_error_maps")
     
-    # setup optimizer  
+    # setup optimizer Adam for model parameters
     trainer.initialize_optimizer()
     
     # setup metric logger
@@ -440,7 +440,7 @@ def main(args):
                 log_dir=cfg.log_dir,
                 save_only_model=True,
                 is_final=step == trainer.num_iters,
-            )
+            )# 只保存模型参数和全局步数
         
         #----------------------------------------------------------------------------
         #------------------------    Cache Image Error    ---------------------------

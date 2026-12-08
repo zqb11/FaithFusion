@@ -265,9 +265,9 @@ render:
   render_novel: 
     traj_types:
       - lane_shift # type of trajectory for novel view synthesis
-    lane_shift_dist: 6.0
+    lane_shift_dist: -3.0 # distance for lane shift trajectory
     render_EIG: False
-    fps: 24 # frames per second for novel view rendering
+    fps: 10 # frames per second for novel view rendering
   vis_lidar: False # whether to visualize lidar points on ground truth images
   vis_sky: False # whether to include "rgb_sky" and "rgb_sky_blend" in rendered keys
   vis_error: False # whether to include "rgb_error_map" in rendered keys

@@ -50,7 +50,7 @@ def generate_segment_list(start, end, step, need_append_last=True):
         seg_list.append(end)
     
     return seg_list
-
+# 开头变道、中间保持、结尾停顿
 def prepare_EIGent_render_data(trainer, dataset, dist_max=0.0):
     render_data = []
     camera_downscale = 1.0
@@ -86,8 +86,8 @@ def prepare_EIGent_render_data(trainer, dataset, dist_max=0.0):
                     "image_infos": image_infos,
                 })
     return render_data
-
-def prepare_difix_render_data(trainer, dataset, dist_max=0.0):
+# 一直保持横向偏移
+def prepare_difix_render_data(trainer, dataset, dist_max=0.0, *, add_diffusion_img_idx=True):
     render_data = []
     camera_downscale = trainer._get_downscale_factor()
     for i in range(len(dataset.split_indices)):
@@ -95,7 +95,8 @@ def prepare_difix_render_data(trainer, dataset, dist_max=0.0):
         mock_times = 1
         mock_dist = dist_max
         image_infos, cam_infos = dataset.get_image_mock(seg, camera_downscale, mock_times, mock_dist)
-        image_infos['diffusion_img_idx'] = torch.full(image_infos['img_idx'].shape, 0, dtype=torch.long)
+        if add_diffusion_img_idx:
+            image_infos['diffusion_img_idx'] = torch.full(image_infos['img_idx'].shape, 0, dtype=torch.long)
         render_data.append({
             "cam_infos": cam_infos,
             "image_infos": image_infos,
@@ -442,16 +443,17 @@ def do_evaluation(
             render_train_views_uncertainty(trainer=trainer, dataset=dataset.train_image_set)# 训练视角提供的信息
         for traj_type, traj in render_traj.items():
             # Prepare rendering data
-            if traj_type == "lane_shift":
+            if traj_type == "lane_shift":# 变道
                 EIGent_output_dist = render_novel_cfg["lane_shift_dist"]
-                render_data = prepare_EIGent_render_data(trainer, dataset.train_image_set, EIGent_output_dist)
+                #render_data = prepare_EIGent_render_data(trainer, dataset.train_image_set, EIGent_output_dist)# 开头变道、中间保持、结尾停顿
+                render_data = prepare_difix_render_data(trainer, dataset.train_image_set, EIGent_output_dist, add_diffusion_img_idx=False)# 一直保持横向偏移
             elif traj_type == "switch_camera":
                 render_data = prepare_test_render_data(trainer, dataset.test_image_set)# 准备目标相机和目标图像信息
             else:
-                render_data = dataset.prepare_novel_view_render_data(traj)
+                render_data = dataset.prepare_novel_view_render_data(traj) 
             
             # Render and save video
-            save_path = os.path.join(video_output_dir, f"{traj_type}.mp4")
+            save_path = os.path.join(video_output_dir, f"{traj_type}_{EIGent_output_dist}.mp4")
             if render_EIG:
                 save_img_path = os.path.join(video_output_dir, traj_type, f"{traj_type}.mp4")
                 if os.path.exists(os.path.join(video_output_dir, traj_type)):
@@ -501,7 +503,8 @@ def main(args):
         scene_aabb=dataset.get_aabb().reshape(2, 3),
         device=device,
         diffusion_fusion=diffusion_fusion,
-        diffusion_used_times=len(dataset.train_indices) - len(dataset.train_timesteps),
+        #diffusion_used_times=len(dataset.train_indices) - len(dataset.train_timesteps),
+        diffusion_used_times=len(dataset.train_timesteps)
     )
     
     # Resume from checkpoint高斯场景图导入gs训练权重
@@ -559,7 +562,7 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser("Train Gaussian Splatting for a single scene")    
     # eval
-    parser.add_argument("--resume_from", default=None, help="path to checkpoint to resume from", type=str, required=True)
+    parser.add_argument("--resume_from", default="work_dirs/faithfusion/omnire_difix/id_0_cam_0_0_-1/checkpoint_final.pth", help="path to checkpoint to resume from", type=str, required=True)
     parser.add_argument("--render_video_postfix", type=str, default=None, help="an optional postfix for video")    
     parser.add_argument("--save_catted_videos", type=bool, default=False, help="visualize lidar on image")
     
