@@ -173,11 +173,11 @@ def initialize_models(cfg):
     
     # Initialize inpainting model
     if cfg.diffusion.fix_model == "EIGent":
-        if cfg.diffusion.use_VDM:
+        if cfg.diffusion.use_VDM:# 是否加载视频修复
             # Define configuration first, initialize model on demand later
             EIGenter_config = InferenceConfig(
                 prompt = "A sequence of street view frames where the camera moves horizontally (left or right or forward) in a static world. All vehicles present in the scene (including cars, trucks, motorcycles, and other motorized/non-motorized vehicles) must remain completely stationary—no positional shifts, motion blurs, or frame-to-frame changes in their posture, orientation, or location. Ensure no ghost objects such as fake obstacles, incorrect shadows, or misplaced pixels. Background elements like buildings, road markings, trees, and stationary vehicles should remain fixed except for natural positional shifts due to camera movement. Output clean, artifact-free frames with realistic and consistent street reconstruction, and maintain visual coherence of all static elements (especially vehicles) across the entire sequence.",
-                model_path="ckpt/CogVideoX-5b-I2V",
+                model_path="ckpts/CogVideoX-5b-I2V",
                 inpainting_branch="control_ckpt/waymo_gain_drop_augref_decouple/checkpoint/branch",
                 num_inference_steps=50,
                 generate_type="i2v_inpainting",
@@ -190,22 +190,23 @@ def initialize_models(cfg):
                 strength=1.0
             )
 
-            EIGenter = initialize_pipeline(EIGenter_config)
+            EIGenter = initialize_pipeline(EIGenter_config)# 视频修复模型
             logger.info("EIGent model initialized successfully")
+        # 图像修复
         from Difix3D_src.model import Difix
         difixer = Difix(
-            pretrained_name="fusion_certainty/model_last.pkl",
-            pretrained_path="fusion_certainty/model_last.pkl",
+            pretrained_name="ckpts/model_last.pkl",
+            pretrained_path="ckpts/model_last.pkl",
             timestep=199,
-            mv_unet=True,
-            use_gain=True
-        )
+            mv_unet=True,# 启用多视图Unet
+            use_gain=True# 启用EIG条件输入
+        )# EIG引导的difix_ref模型：通过加载EIG引导的difix_ref权重初始化difix
         difixer.to("cuda")
         logger.info("Difix model initialized successfully")
     elif cfg.diffusion.fix_model == "difix":
         from models.pipeline_difix import DifixPipeline
         os.environ["XFORMERS_DISABLE_CUTLASS"] = "1"
-        difixer = DifixPipeline.from_pretrained("difix_ref", trust_remote_code=True)
+        difixer = DifixPipeline.from_pretrained("difix_ref", trust_remote_code=True)# difix_ref模型：从本地difix_ref加载difix修复管线
         difixer.set_progress_bar_config(disable=True)
         difixer.to("cuda")
         logger.info("Difix model initialized successfully")
@@ -381,7 +382,7 @@ def main(args):
         
         # get data
         train_step_camera_downscale = trainer._get_downscale_factor()
-        image_infos, cam_infos = dataset.train_image_set.next_with_diffusion(train_step_camera_downscale, step, cfg.diffusion.fix_model, cfg)
+        image_infos, cam_infos = dataset.train_image_set.next_with_diffusion(train_step_camera_downscale, step, cfg.diffusion.fix_model, cfg)# 获取目标相机和图像信息，40%概率取到新视角修复，60%概率取到原视角gt
         for k, v in image_infos.items():
             if isinstance(v, torch.Tensor):
                 image_infos[k] = v.cuda(non_blocking=True)

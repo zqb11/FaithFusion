@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 from typing import Literal, Dict, List, Optional, Callable
 from tqdm import tqdm, trange
 import numpy as np
@@ -424,7 +425,7 @@ def save_videos(
     return return_frame
 
 
-def render_novel_views(trainer, render_data: list, save_path: str, fps: int = 30) -> None:
+def render_novel_views(trainer, render_data: list, save_path: str, fps: int = 30, *, difix_post_pipe=None) -> None:
     """
     Perform rendering and save the result as a video.
     
@@ -433,12 +434,17 @@ def render_novel_views(trainer, render_data: list, save_path: str, fps: int = 30
         render_data (list): List of dicts, each containing elements required for rendering a single frame
         save_path (str): Path to save the output video
         fps (int): Frames per second for the output video
+        difix_post_pipe: Optional reference-guided Difix pipeline for lane-shift frames.
     """
     trainer.set_eval()  
-    
-    writer = imageio.get_writer(save_path, mode='I', fps=fps)
-    
-    with torch.no_grad():
+    # 打开原始视频和difix再修复视频写入器
+    with torch.no_grad(), ExitStack() as stack:
+        writer = stack.enter_context(imageio.get_writer(save_path, mode='I', fps=fps))
+        if difix_post_pipe is not None:
+            stem, extension = os.path.splitext(save_path)
+            difix_save_path = f"{stem}_difix{extension}"
+            difix_writer = stack.enter_context(imageio.get_writer(difix_save_path, mode='I', fps=fps))
+
         for frame_data in render_data:
             # Move data to GPU
             for key, value in frame_data["cam_infos"].items():
@@ -463,9 +469,26 @@ def render_novel_views(trainer, render_data: list, save_path: str, fps: int = 30
             # Convert to uint8 and write to video
             rgb_uint8 = (rgb * 255).astype(np.uint8)
             writer.append_data(rgb_uint8)
-    
-    writer.close()
+
+            if difix_post_pipe is not None:
+                render_image = Image.fromarray(rgb_uint8)
+                ref_rgb = frame_data["image_infos"]["pixels"].clamp(0, 1)
+                ref_image = Image.fromarray((ref_rgb * 255).to(torch.uint8).cpu().numpy())
+                target_wh = (1024, 576)
+                repaired_image = difix_post_pipe(
+                    prompt="remove degradation",
+                    image=render_image.resize(target_wh, Image.LANCZOS),
+                    ref_image=ref_image.resize(target_wh, Image.LANCZOS),
+                    num_inference_steps=1,
+                    timesteps=[199],
+                    guidance_scale=0.0,
+                ).images[0]
+                repaired_image = repaired_image.resize(render_image.size, Image.LANCZOS)
+                difix_writer.append_data(np.asarray(repaired_image))
+
     print(f"Video saved to {save_path}")
+    if difix_post_pipe is not None:
+        print(f"Difix video saved to {difix_save_path}")
 
 def render_train_views_uncertainty(trainer: BasicTrainer, dataset: SplitWrapper, extra_dist=None):
     """
@@ -479,7 +502,7 @@ def render_train_views_uncertainty(trainer: BasicTrainer, dataset: SplitWrapper,
     trainer.H_per_gaussian = H_per_gaussian
     last_img_idx = -1
     duplicated_cnt = 0
-    for i in tqdm(indices, desc=f"rendering {dataset.split}", dynamic_ncols=True):
+    for i in tqdm(indices, desc=f"rendering {dataset.split}", dynamic_ncols=True):# 遍历原视角图像
         img_idx = dataset.split_indices[i]
         image_infos, cam_infos = dataset.get_image(i, camera_downscale)
         image_infos['diffusion_img_idx'] = torch.full(image_infos['img_idx'].shape, 0, dtype=torch.long)
@@ -491,7 +514,7 @@ def render_train_views_uncertainty(trainer: BasicTrainer, dataset: SplitWrapper,
         for k, v in cam_infos.items():
             if isinstance(v, Tensor):
                 cam_infos[k] = v.cuda(non_blocking=True)
-        # render the image
+        # render the image on the original view
         results = trainer(image_infos, cam_infos, compute_uncertainty=True, is_train_set=True)
         last_img_idx = img_idx
     
@@ -511,12 +534,12 @@ def render_train_views_uncertainty(trainer: BasicTrainer, dataset: SplitWrapper,
             results = trainer(image_infos, cam_infos, compute_uncertainty=True, is_train_set=True)
 
     reg_lambda = 1e-6
-    trainer.H_per_gaussian_full = next(iter(trainer.H_per_gaussian.values()))
+    trainer.H_per_gaussian_full = next(iter(trainer.H_per_gaussian.values()))# 原视角统计：所有高斯从原视角获得的信息
     for key, tensor in trainer.H_per_gaussian.items():
         if tensor is not trainer.H_per_gaussian_full:
             trainer.H_per_gaussian_full  += tensor
-    trainer.I_train = torch.reciprocal(trainer.H_per_gaussian_full + reg_lambda)
-    trainer.I_train_sqrt = torch.sqrt(trainer.I_train)
+    trainer.I_train = torch.reciprocal(trainer.H_per_gaussian_full + reg_lambda)# 原视角统计加正则，再逐元素取倒数
+    trainer.I_train_sqrt = torch.sqrt(trainer.I_train)# 原视角统计加正则，再逐元素取倒数，再取平方根
 
 # @torch.no_grad()
 def render_novel_views_uncertainty(trainer, render_data: list, save_path: str, fps: int = 30, compute_uncertainty=True) -> None:
@@ -529,7 +552,7 @@ def render_novel_views_uncertainty(trainer, render_data: list, save_path: str, f
     idx = 0
     path_dic_total = []
     
-    for frame_data in render_data:
+    for frame_data in render_data:# 遍历新视角
         path_dic = {}
         # Move data to GPU
         for key, value in frame_data["cam_infos"].items():
@@ -545,43 +568,45 @@ def render_novel_views_uncertainty(trainer, render_data: list, save_path: str, f
             camera_infos=frame_data["cam_infos"],
             novel_view=True,
             compute_uncertainty=compute_uncertainty
-        )# 目标视角渲染
+        )# 新视角渲染
         
         # Extract RGB image and mask
         rgb = outputs["rgb"].detach().cpu().numpy().clip(
             min=1.e-6, max=1-1.e-6
-        )
-        torchvision.utils.save_image(outputs["rgb"].permute(2, 0, 1).detach(), os.path.join(res_dict, f"rgb_{idx}.png"))
+        )# 新视角rgb
+        torchvision.utils.save_image(outputs["rgb"].permute(2, 0, 1).detach(), os.path.join(res_dict, f"rgb_{idx}.png"))# 保存新视角rgb图
         if "pixels" in frame_data["image_infos"]:
-            torchvision.utils.save_image(frame_data["image_infos"]["pixels"].permute(2, 0, 1).detach(), os.path.join(res_dict, f"gt_{idx}.png"))
+            torchvision.utils.save_image(frame_data["image_infos"]["pixels"].permute(2, 0, 1).detach(), os.path.join(res_dict, f"gt_{idx}.png"))# 保存原视角gt图
         if compute_uncertainty:
             torchvision.utils.save_image((outputs["Dynamic_opacity"].permute(2, 0, 1).detach() > 0.6).float(), os.path.join(res_dict, f"Dynamic_opacity_{idx}.png"))
-            outputs["gain_map"] = torch.log(outputs["gain_map"] + 1.0) + 1e-9
-            opacity_filter = outputs["opacity"] < 0.1
-            outputs["gain_map"][opacity_filter[:,:,0]] = 100.0
-            torch.save(outputs["gain_map"], os.path.join(res_dict, f"gain_{idx}.pt"))
+            outputs["gain_map"] = torch.log(outputs["gain_map"] + 1.0) + 1e-9 # 压缩像素级EIG数值范围
+            opacity_filter = outputs["opacity"] < 0.1# 不透明度<0.1像素标记为低不透明度像素
+            outputs["gain_map"][opacity_filter[:,:,0]] = 100.0# 将低不透明度像素的EIG值设为100
+            torch.save(outputs["gain_map"], os.path.join(res_dict, f"gain_{idx}.pt"))# 保存像素级EIG浮点张量（100表示低覆盖，不表示新视角信息多）
 
-            #gain visualization
+            #gain visualization将像素级EIG浮点张量映射为EIG热力图
             cmap = plt.get_cmap('viridis', 6)
-            bounds = [0, 0.05, 0.1, 0.2, 0.5, 1.0, float('inf')]
-            gain_map_discrete = torch.zeros_like(outputs["gain_map"], dtype=torch.long)
-            for i in range(len(bounds) - 1):
+            bounds = [0, 0.5, 2.8, 6.6, 8.9, 11.0, float('inf')]# 将EIG值分为6档（按7个场景的非哨兵EIG全局分位数p10/p20/p50/p70/p90取整标定）
+            gain_map_discrete = torch.zeros_like(outputs["gain_map"], dtype=torch.long)# 档次张量
+            for i in range(len(bounds) - 1):# 将EIG值转化为档次编号
                 mask = (outputs["gain_map"] >= bounds[i]) & (outputs["gain_map"] < bounds[i + 1])
                 gain_map_discrete[mask] = i
-            gain_map_discrete[(outputs["gain_map"] >= bounds[-1])] = len(bounds) - 1
+            gain_map_discrete[(outputs["gain_map"] >= bounds[-1])] = len(bounds) - 1# EIG是正无穷的档次编号是6
             height, width = outputs["gain_map"].shape
             heatmap_path = os.path.join(res_dict, f"gain_heatmap_{idx}.png")
             plt.figure(figsize=(width/100, height/100), dpi=100)
             sns.heatmap(
-                gain_map_discrete.detach().cpu(), 
-                cmap=cmap, 
+                gain_map_discrete.detach().cpu(), # 档次编号张量
+                cmap=cmap,
                 square=False,
                 xticklabels=False,
                 yticklabels=False,
-                cbar=False 
-            )
+                cbar=False,
+                vmin=0,
+                vmax=len(bounds) - 2
+            )# 根据档次编号张量绘制热力图；固定vmin/vmax避免整帧同档时被归一化到低档颜色
             plt.axis('off')
-            plt.savefig(heatmap_path, dpi=100, bbox_inches='tight', pad_inches=0)
+            plt.savefig(heatmap_path, dpi=100, bbox_inches='tight', pad_inches=0)# 保存EIG热力图：0-深紫色 1-蓝紫色 2-蓝青色 3-青绿色 4-黄绿色 5-亮黄色（如果档次比较少，就按照0-5顺序，如果就一个档次，映射为起点）
             plt.close()
 
             path_dic["rgb"] = f"rgb_{idx}.png" 

@@ -62,7 +62,7 @@ def check_nan_inf(tensor, name):
 def modified_render(gs: dataclass_gs, cam: dataclass_camera, opaticy_mask: torch.Tensor, 
                     is_train_set: bool, override_color = None, zfar=0.01, znear=100.0):
     """
-    Render the scene. 
+    Render the scene.  
     
     Background tensor (bg_color) must be on GPU!
     """

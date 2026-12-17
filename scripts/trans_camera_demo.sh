@@ -1,5 +1,5 @@
 #!/bin/bash
-# gs的训练+跨视角渲染，用于准备EIGent训练数据
+# gs的训练+跨视角渲染，用于准备EIGent中图像和视频修复模型的训练数据
 source /home/zqb/anaconda3/etc/profile.d/conda.sh
 conda activate faithfusion
 # List of scenes to process
@@ -77,7 +77,8 @@ while [ $task_index -lt ${#scene_list[@]} ]; do
                     data.data_root=data/deepaccident/processed/mini trainer.optim.num_iters=30000 &&"
             fi
             # gs在目标视角渲染
-            if [ ! -e  "$source_switch_dir/cam${train_cam_id}_to_cam${render_cam_id}/*.pt" ]; then
+            # if [ ! -e  "$source_switch_dir/cam${train_cam_id}_to_cam${render_cam_id}/*.pt" ]; then
+            if [ ! -e  "$source_dir/videos_eval/novel_30000/switch_camera/pair_path.json" ]; then
                 base_command+="CUDA_VISIBLE_DEVICES=$gpu_index python $ROOT_DIR/tools/eval.py \
                     --resume_from work_dirs/train/diffusion_pair/id_${scene_idx_str}_cam_${train_cam_id}_${start_idx}_${end_idx}/checkpoint_final.pth \
                     render.render_full=False render.skip_object=False data.pixel_source.cameras=[${train_cam_id},${render_cam_id}] \

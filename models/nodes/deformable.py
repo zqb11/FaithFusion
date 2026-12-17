@@ -90,6 +90,7 @@ class DeformableNodes(RigidNodes):
         activated_opacities = self.get_opacity * valid_mask.float().unsqueeze(-1)
         activated_rotations = self.quat_act(world_quats)
         actovated_colors = rgbs
+        actovated_shs = colors
         
         # collect gaussians information
         gs_dict = dict(
@@ -98,6 +99,7 @@ class DeformableNodes(RigidNodes):
             _rgbs=actovated_colors[filter_mask],
             _scales=activated_scales[filter_mask],
             _quats=activated_rotations[filter_mask],
+            _shs=actovated_shs[filter_mask],
         )
 
         # check nan in gs_dict

@@ -267,6 +267,7 @@ render:
       - lane_shift # type of trajectory for novel view synthesis
     lane_shift_dist: -3.0 # distance for lane shift trajectory
     render_EIG: False
+    difix_post: True
     fps: 10 # frames per second for novel view rendering
   vis_lidar: False # whether to visualize lidar points on ground truth images
   vis_sky: False # whether to include "rgb_sky" and "rgb_sky_blend" in rendered keys
@@ -288,7 +289,7 @@ diffusion:
   dist_max: 1.0
   vis_freq: 0 # how often to visualize gain res
   epoch_used_times: 6 #Maximum number of moves
-  use_VDM: False #Whether to use video diffuison to maintain consistency是否使用视频修复模型
-  base_render_per_frame: 51 # Because of the VideoPainter dataloader buffer problem
-  infer_frame_num: 49
-  gain_th: 0.1 # EIGent fully generated threshold
+  use_VDM: False # Whether to use video diffuison to maintain consistency是否使用视频修复模型
+  base_render_per_frame: 51 # Because of the VideoPainter dataloader buffer problem逐帧图像修复帧数
+  infer_frame_num: 49 # 视频修复帧数
+  gain_th: 0.1 # EIGent fully generated threshold视频模型使用

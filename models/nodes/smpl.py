@@ -272,6 +272,13 @@ class SMPLNodes(RigidNodes):
         assert means.shape[0] == self.point_ids.shape[0], \
             "its a bug here, we need to pass the mask for points_ids"
         instance_mask = self.instances_fv[self.cur_frame]
+        
+        if instance_mask.sum() == 0:
+            # 该帧所有人体实例都不可见：返回占位结果（不透明度已由 valid_mask 置 0），保证高斯数量恒定
+            quats_out = torch.zeros_like(quats)
+            quats_out[..., 0] = 1.0
+            return torch.zeros_like(means), quats_out
+
         if self.in_test_set and (
             self.cur_frame - 1 > 0 and self.cur_frame + 1 < self.num_frames
         ):
@@ -346,8 +353,8 @@ class SMPLNodes(RigidNodes):
         # NOTE: hack here, need to consider a gaussian filter for efficient rendering
         
         instance_mask = self.instances_fv[self.cur_frame]
-        if instance_mask.sum() == 0:
-            return None
+        # if instance_mask.sum() == 0:
+        #     return None
                 
         if self.ball_gaussians:
             world_means = self.transform_means(self._means)
@@ -375,6 +382,7 @@ class SMPLNodes(RigidNodes):
             activated_scales = torch.exp(self._scales)
         activated_rotations = self.quat_act(world_quats)
         actovated_colors = rgbs
+        actovated_shs = colors
         
         # collect gaussians information
         gs_dict = dict(
@@ -383,6 +391,7 @@ class SMPLNodes(RigidNodes):
             _rgbs=actovated_colors[filter_mask],
             _scales=activated_scales[filter_mask],
             _quats=activated_rotations[filter_mask],
+            _shs=actovated_shs[filter_mask],
         )
         # check nan in gs_dict
         for k, v in gs_dict.items():

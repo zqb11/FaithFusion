@@ -418,7 +418,15 @@ class BasicTrainer(nn.Module):
             gs["class_labels"] = torch.full((gs["_means"].shape[0],), self.gaussian_classes[class_name], device=self.device)
             for k, _ in gs.items():
                 gs_dict[k].append(gs[k])
-        
+
+        # 各高斯类别的 SH 阶数可能不同（SMPL 为 1 阶，其余为 3 阶），
+        # 而光栅化要求所有高斯的 _shs 形状一致，这里 0 填充到最大阶数
+        max_sh_bases = max(t.shape[1] for t in gs_dict["_shs"])
+        gs_dict["_shs"] = [
+            F.pad(t, (0, 0, 0, max_sh_bases - t.shape[1])) if t.shape[1] < max_sh_bases else t
+            for t in gs_dict["_shs"]
+        ]
+
         for k, v in gs_dict.items():
             gs_dict[k] = torch.cat(v, dim=0)
             
@@ -521,7 +529,7 @@ class BasicTrainer(nn.Module):
             "depth": depth, 
             "opacity": opacity,
         }
-        if kwargs["is_train_set"]:
+        if kwargs["is_train_set"]:# 原视角分支：计算高斯从原视角获得的信息
             grad_tensor = torch.ones_like(rgb)
             grad_tensor = grad_tensor * (self.sky_masks < 0.9).unsqueeze(-1).expand(grad_tensor.shape)
             min_hit = 1e-6
@@ -529,43 +537,43 @@ class BasicTrainer(nn.Module):
             grad_tensor = grad_tensor / hit_cnt_safe
             rgb.backward(gradient=grad_tensor)
             
-            used_params_list = ['means', 'rotations', 'scales', 'opacities', 'shs']
+            used_params_list = ['means', 'rotations', 'scales', 'opacities', 'shs']# 参与统计的高斯参数
             # print("H_per_gaussianL:")
-            if len(self.H_per_gaussian) == 0:
+            if len(self.H_per_gaussian) == 0:# 首次统计原视角信息时
                 for params_name in used_params_list:
-                    H_num = params_output[params_name].shape[0]
+                    H_num = params_output[params_name].shape[0]# 高斯数量
                     params_device = params_output[params_name].device
                     params_dtype = params_output[params_name].dtype
-                    self.H_per_gaussian[params_name] = torch.zeros(H_num, device=params_device, dtype=params_dtype)
-            for params_name in self.H_per_gaussian.keys():
-                    tmp_gs_H = reduce(params_output[params_name].grad.detach(), "n ... -> n", "sum")
+                    self.H_per_gaussian[params_name] = torch.zeros(H_num, device=params_device, dtype=params_dtype)# 初始化字典：键-参数；值-所有高斯的这个参数获得的信息列表
+            for params_name in self.H_per_gaussian.keys():# 遍历参数
+                    tmp_gs_H = reduce(params_output[params_name].grad.detach(), "n ... -> n", "sum")# 累加所有高斯的这个参数不同分量获得的信息
                     # print(tmp_gs_H.min())
-                    self.H_per_gaussian[params_name] += tmp_gs_H
+                    self.H_per_gaussian[params_name] += tmp_gs_H# 累加所有高斯的这个参数在不同原视角获得的信息，最终得到所有高斯的各个参数从原视角获得的信息
 
             self.optimizer.zero_grad(set_to_none=True)
-        else:  
+        else:  # 新视角分支：计算高斯从当前新视角获得的信息
             grad_tensor = torch.ones_like(rgb)
             rgb.backward(gradient=grad_tensor)
-            H_view_gaussian_dic = self.H_per_gaussian.copy()
+            H_view_gaussian_dic = self.H_per_gaussian.copy()# 复制原视角统计，得到新视角统计，共享内容
             for class_name, H_gaussian in H_view_gaussian_dic.items():
-                H_view_gaussian_dic[class_name] *= 0
+                H_view_gaussian_dic[class_name] *= 0# 原视角和新视角统计都清零
 
             for params_name in self.H_per_gaussian.keys():
-                H_view_gaussian_dic[params_name] += reduce(params_output[params_name].grad.detach(), "n ... -> n", "sum")
+                H_view_gaussian_dic[params_name] += reduce(params_output[params_name].grad.detach(), "n ... -> n", "sum")# 所有高斯的各个参数从当前新视角获得的信息
 
-            H_per_gaussian_view = next(iter(H_view_gaussian_dic.values()))
+            H_per_gaussian_view = next(iter(H_view_gaussian_dic.values()))# 新视角统计：所有高斯从当前新视角获得的信息
             for key, tensor in H_view_gaussian_dic.items():
                 if tensor is not H_per_gaussian_view:
-                    H_per_gaussian_view += tensor
-            I_acq = H_per_gaussian_view * self.I_train
-            hessian_color = torch.cat((self.H_per_gaussian_full.unsqueeze(1), self.I_train_sqrt.unsqueeze(1), I_acq.unsqueeze(1)), dim=1)
+                    H_per_gaussian_view += tensor# 累加所有高斯的各个参数从新视角获得的信息
+            I_acq = H_per_gaussian_view * self.I_train# 当前新视角高斯级EIG分数
+            hessian_color = torch.cat((self.H_per_gaussian_full.unsqueeze(1), self.I_train_sqrt.unsqueeze(1), I_acq.unsqueeze(1)), dim=1)# 高斯统计：所有高斯构造三个通道，分别是原视角统计、原视角统计正则倒数的平方根、EIG分数
             self.optimizer.zero_grad(set_to_none=True)
 
-            uncertainty_map_full, _, _, hit_cnt = render_fn(override_color = hessian_color)
+            uncertainty_map_full, _, _, hit_cnt = render_fn(override_color = hessian_color)# 光栅化渲染高斯统计得到像素统计图，第三通道是像素级EIG分数
             mask_filter = (opacity[:,:,0] > 0.1)
             uncertainty_map = uncertainty_map_full[:,:,0] * mask_filter
             cov_map = uncertainty_map_full[:,:,1] * mask_filter
-            gain_map = uncertainty_map_full[:,:,2] * mask_filter
+            gain_map = uncertainty_map_full[:,:,2] * mask_filter# 当前新视角像素级EIG分数图
             min_hit = 1e-6
             hit_cnt_safe = torch.max(hit_cnt, torch.tensor(min_hit, device=hit_cnt.device))
             results["uncertainty_map"] = uncertainty_map
@@ -680,18 +688,18 @@ class BasicTrainer(nn.Module):
         # rgb loss
         if "gain" in image_infos:
             if image_infos["diffusion_type"] in ["difix", "EIGent"]:
-                extra_diff_weight = 0.7
+                extra_diff_weight = 0.7# 新视角损失权重
             else:
-                extra_diff_weight = 1.0
+                extra_diff_weight = 1.0# 原视角损失权重
         else:
             extra_diff_weight = 1.0
         
         simloss = 1 - self.ssim(gt_rgb.permute(2, 0, 1)[None, ...], predicted_rgb.permute(2, 0, 1)[None, ...])
         #need to adjust the parameters for your set of scenarios 根据场景的EIG值调整EIG到rgb损失权重的映射关系
         if "gain" in image_infos and image_infos["diffusion_type"] in ["EIGent"] and self.step < 20000: 
-            gain_th_low = 0.05
-            gain_th_high = 0.2
-            gain_th_vh = 1.0
+            gain_th_low = 0.5
+            gain_th_high = 2.8
+            gain_th_vh = 9.0
             gain = image_infos["gain"].float()
             mask_ignore = gain < gain_th_low
             mask_low = (gain >= gain_th_low) & (gain < gain_th_high)

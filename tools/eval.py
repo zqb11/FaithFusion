@@ -50,7 +50,7 @@ def generate_segment_list(start, end, step, need_append_last=True):
         seg_list.append(end)
     
     return seg_list
-# 开头变道、中间保持、结尾停顿
+# 截取一定帧数的新视角：开头变道、中间保持、结尾停顿
 def prepare_EIGent_render_data(trainer, dataset, dist_max=0.0):
     render_data = []
     camera_downscale = 1.0
@@ -135,17 +135,18 @@ def do_fix(
     fix_inter = cfg.diffusion.difix_fix_interval
     fixer_type = cfg.diffusion.fix_model
     is_expansion = True
-    if next_step >= start_step:
-        if (next_step - start_step) % fix_inter == 0:
-            difix_epoch_used_time = int(min(int(((next_step - start_step) / fix_inter) + 1), cfg.diffusion.epoch_used_times))
-            difix_output_dist = difix_epoch_used_time * cfg.diffusion.dist_max
+    # 在修复使用步读取修复图像，在修复使用前一步的最后，外推修复图像
+    if next_step >= start_step:# 下一步达到修复使用起始步数
+        if (next_step - start_step) % fix_inter == 0:# 每隔fix_inter步进行一次修复
+            difix_epoch_used_time = int(min(int(((next_step - start_step) / fix_inter) + 1), cfg.diffusion.epoch_used_times))# difix_ref修复轮数
+            difix_output_dist = difix_epoch_used_time * cfg.diffusion.dist_max# 当前修复轮数对应的横向偏移距离
             if difix_epoch_used_time > 1:
-                difix_extra_used_time = int(min(int(((next_step - start_step) / fix_inter)), cfg.diffusion.epoch_used_times))
+                difix_extra_used_time = int(min(int(((next_step - start_step) / fix_inter)), cfg.diffusion.epoch_used_times))# 当前修复轮数的上一轮
                 extra_dist = difix_extra_used_time * cfg.diffusion.dist_max
-                if difix_extra_used_time == cfg.diffusion.epoch_used_times:
-                    is_expansion = False
+                if difix_extra_used_time == cfg.diffusion.epoch_used_times:# 检查上一轮是否达到外推上限
+                    is_expansion = False# 如果达到外推上限，则不再扩展
                     if not is_expansion:
-                        if (next_step - start_step) % (3 * fix_inter) != 0:
+                        if (next_step - start_step) % (3 * fix_inter) != 0:# 达到外推上限后，特定步数才刷新最大外推修复图，如：15000、21000、27000，其他步数不刷新
                             return
             else:
                 extra_dist = None
@@ -172,10 +173,10 @@ def do_fix(
             os.makedirs(video_output_dir)
         
         if fixer_type == "difix":
-            render_data = prepare_difix_render_data(trainer, dataset.train_image_set, difix_output_dist)
+            render_data = prepare_difix_render_data(trainer, dataset.train_image_set, difix_output_dist)# 准备difix_ref修复的新视角相机和图像信息
         elif fixer_type == "EIGent":
-            render_train_views_uncertainty(trainer=trainer, dataset=dataset.train_image_set, extra_dist=extra_dist)
-            render_data = prepare_EIGent_render_data(trainer, dataset.train_image_set, difix_output_dist)
+            render_train_views_uncertainty(trainer=trainer, dataset=dataset.train_image_set, extra_dist=extra_dist)# 统计原视角提供的信息：所有高斯从原视角渲染图像获得的信息
+            render_data = prepare_EIGent_render_data(trainer, dataset.train_image_set, difix_output_dist)# 准备EIGent修复的新视角相机和图像信息
         
         # Render and save video
         save_path = os.path.join(video_output_dir, f"{traj_type}.mp4")
@@ -183,11 +184,11 @@ def do_fix(
             trainer, render_data, save_path,
             fps=render_novel_cfg.get("fps", cfg.render.fps),
             compute_uncertainty=(fixer_type == "EIGent")
-        )
+        )# 1.统计各个新视角提供的信息 2.计算各个新视角的EIG 3.保存图像、EIG数值、配对信息
         logger.info(f"Saved novel view video for trajectory type: {traj_type} to {save_path}")
         
         trainer.set_eval() #compute uncertainty will set it to train
-        if fixer_type == "difix":
+        if fixer_type == "difix":# difix分支
             for i in range(len(dataset.train_indices)):
                 gt_image_path = os.path.join(video_output_dir, f"gt_{i}.png")
                 render_image_path = os.path.join(video_output_dir, f"rgb_{i}.png")
@@ -200,17 +201,17 @@ def do_fix(
                 target_wh = (1024, 576)
                 gt_image = gt_image.resize(target_wh, Image.LANCZOS)
                 render_image = render_image.resize(target_wh, Image.LANCZOS)
-                difix_image = difixer(prompt="remove degradation", image=render_image, ref_image=gt_image, num_inference_steps=1, timesteps=[199], guidance_scale=0.0).images[0]
+                difix_image = difixer(prompt="remove degradation", image=render_image, ref_image=gt_image, num_inference_steps=1, timesteps=[199], guidance_scale=0.0).images[0]# difix_ref图像修复
                 difix_image = difix_image.resize(origin_size, Image.LANCZOS)
-                difix_image.save(difix_image_path)
+                difix_image.save(difix_image_path)# 保存逐帧修复图
                 
                 difix_image_np = np.array(Image.open(difix_image_path))
                 depth = depth_anything.infer_image(difix_image_np, 518)
                 depth = (depth - depth.min()) / (depth.max() - depth.min()) * 255.0
                 depth = depth.astype(np.uint8)
                 depth_sky_mask = (depth == 0)
-                imageio.imwrite(sky_image_path, depth_sky_mask.astype(np.uint8) * 255)
-        elif fixer_type == "EIGent":
+                imageio.imwrite(sky_image_path, depth_sky_mask.astype(np.uint8) * 255)# 保存修复图的天空掩码
+        elif fixer_type == "EIGent":# EIGent分支
             use_VDM = cfg.diffusion.use_VDM
             if not is_expansion:
                 use_VDM = False
@@ -228,21 +229,21 @@ def do_fix(
                 prompt = "remove degradation"
                 ref_gain_img = torch.zeros_like(gain_img)
                 difix_image = difixer.sample(
-                    render_image, 
+                    render_image, # 新视角渲染图
                     height=576, 
                     width=1024, 
-                    ref_image=gt_image,
-                    gain=gain_img, 
-                    ref_gain=ref_gain_img, 
-                    prompt=prompt
-                )
+                    ref_image=gt_image,# 参考图
+                    gain=gain_img, # 新视角像素级EIG
+                    ref_gain=ref_gain_img, # 全0参考EIG图
+                    prompt=prompt# 修复指令
+                )# EIG引导的difix_ref图像修复：EIG、修复指令和gt作为条件，引导difix_ref修复新视角渲染图像
                 difix_image = difix_image.resize(render_image.size, Image.LANCZOS)
                 difix_image.save(difix_image_path)
-                if not use_VDM:
+                if not use_VDM:# 如果只使用图像修复，将逐帧修复结果保存为EIGent_i.png
                     pifix_image_path = os.path.join(video_output_dir, f"EIGent_{i}.png")
                     difix_image.save(pifix_image_path)
 
-            if use_VDM:
+            if use_VDM:# 如果额外使用视频修复
                 EIGenter_config.waymo_img_pair_dir = video_output_dir
                 EIGenter_config.image_or_video_path = video_output_dir
                 valid_scene_list = [
@@ -252,7 +253,7 @@ def do_fix(
                 
                 tmp_dataset = WaymoImgPairDataset(
                     base_dir=EIGenter_config.waymo_dir,
-                    img_pair_dir=EIGenter_config.waymo_img_pair_dir,
+                    img_pair_dir=EIGenter_config.waymo_img_pair_dir,# 当前渲染结果目录：新视角rgb、原视角gt、新视角EIG
                     caption_offline_dir=EIGenter_config.caption_offline_dir,
                     num_frames=EIGenter_config.inpainting_frames,
                     max_start_frame=100,
@@ -264,19 +265,19 @@ def do_fix(
                     pair_list=valid_scene_list,
                     height=EIGenter_config.height,
                     width=EIGenter_config.width
-                )
+                )# 把文件组织成视频输入
 
                 res = tmp_dataset[0]
                 infer_single_video(
-                    pipe=EIGenter,
-                    video=res["video"],
-                    video_rendering=res["video_rendering"],
-                    video_ref=res["video_ref"],
+                    pipe=EIGenter,# 视频修复模型
+                    video=res["video"],# 新视角渲染视频
+                    video_rendering=res["video_rendering"],# 与上一行相同
+                    video_ref=res["video_ref"],# 逐帧图像修复视频
                     output_name=res["path"],
-                    raw_gains=res["raw_gain"],
+                    raw_gains=res["raw_gain"],# 经阈值缩放到 0–255 的 新视角EIG视频
                     config=EIGenter_config,
-                )
-            pre_frame = 9
+                )# 视频修复：联合处理整个片段，增强时间一致性，将结果保存为EIGent_i.png
+            pre_frame = 9# 早期变道过程帧
             for fake_i in range(len(dataset.train_indices)):
                 i = fake_i + pre_frame
                 render_image_path = os.path.join(video_output_dir, f"rgb_{i}.png")
@@ -285,15 +286,15 @@ def do_fix(
 
                 render_image = Image.open(render_image_path).convert("RGB")
                 EIGent_image =  Image.open(EIGent_image_path).convert("RGB")
-                EIGent_image = EIGent_image.resize(render_image.size, Image.LANCZOS)
-                EIGent_image.save(EIGent_image_path)
-                
+                EIGent_image = EIGent_image.resize(render_image.size, Image.LANCZOS)# 将修复图调整为渲染图尺寸
+                EIGent_image.save(EIGent_image_path)# 再次保存修复图
+                # 从修复图生成天空掩码
                 difix_image_np = np.array(EIGent_image)
                 depth = depth_anything.infer_image(difix_image_np, 518)
-                depth = (depth - depth.min()) / (depth.max() - depth.min()) * 255.0
+                depth = (depth - depth.min()) / (depth.max() - depth.min()) * 255.0 # 把相对深度归一化并量化到 0–255
                 depth = depth.astype(np.uint8)
-                depth_sky_mask = (depth == 0)
-                imageio.imwrite(sky_image_path, depth_sky_mask.astype(np.uint8) * 255)
+                depth_sky_mask = (depth == 0)# 把深度为零的像素作为天空
+                imageio.imwrite(sky_image_path, depth_sky_mask.astype(np.uint8) * 255)# 保存天空掩码
 
 # @torch.no_grad()
 def do_evaluation(
@@ -440,20 +441,20 @@ def do_evaluation(
                 if len(render_traj) != 1 :
                     raise ValueError("switch_camera only support trans cam")
                 trainer.initialize_optimizer_uncertainty()
-            render_train_views_uncertainty(trainer=trainer, dataset=dataset.train_image_set)# 训练视角提供的信息
+            render_train_views_uncertainty(trainer=trainer, dataset=dataset.train_image_set)# # 统计训练视角提供的信息：所有高斯从原视角渲染图像获得的信息
         for traj_type, traj in render_traj.items():
             # Prepare rendering data
             if traj_type == "lane_shift":# 变道
                 EIGent_output_dist = render_novel_cfg["lane_shift_dist"]
                 #render_data = prepare_EIGent_render_data(trainer, dataset.train_image_set, EIGent_output_dist)# 开头变道、中间保持、结尾停顿
-                render_data = prepare_difix_render_data(trainer, dataset.train_image_set, EIGent_output_dist, add_diffusion_img_idx=False)# 一直保持横向偏移
+                render_data = prepare_difix_render_data(trainer, dataset.train_image_set, EIGent_output_dist, add_diffusion_img_idx=False)# 准备横向偏移新视角的图像和相机信息
             elif traj_type == "switch_camera":
-                render_data = prepare_test_render_data(trainer, dataset.test_image_set)# 准备目标相机和目标图像信息
+                render_data = prepare_test_render_data(trainer, dataset.test_image_set)# 准备目标相机和图像信息
             else:
                 render_data = dataset.prepare_novel_view_render_data(traj) 
             
             # Render and save video
-            save_path = os.path.join(video_output_dir, f"{traj_type}_{EIGent_output_dist}.mp4")
+            save_path = os.path.join(video_output_dir, f"{traj_type}.mp4")
             if render_EIG:
                 save_img_path = os.path.join(video_output_dir, traj_type, f"{traj_type}.mp4")
                 if os.path.exists(os.path.join(video_output_dir, traj_type)):
@@ -463,11 +464,18 @@ def do_evaluation(
                 render_novel_views_uncertainty(
                     trainer, render_data, save_img_path,
                     fps=render_novel_cfg.get("fps", cfg.render.fps)
-                )# 目标视角提供的信息
+                )# 1.统计各个新视角提供的信息 2.计算高斯级EIG，再光栅化渲染得到各个新视角的EIG 3.保存目标视角渲染rgb、EIG数值、EIG图，目标视角gt图，动态不透明度阈值mask，每帧rgb、EIG、gt配对
             else:
+                difix_post_pipe = None
+                if render_novel_cfg.get("difix_post", False) and traj_type == "lane_shift":
+                    from models.pipeline_difix import DifixPipeline
+                    difix_post_pipe = DifixPipeline.from_pretrained("difix_ref", trust_remote_code=True)
+                    difix_post_pipe.set_progress_bar_config(disable=True)
+                    difix_post_pipe.to("cuda")
                 render_novel_views(
                     trainer, render_data, save_path,
-                    fps=render_novel_cfg.get("fps", cfg.render.fps)
+                    fps=render_novel_cfg.get("fps", cfg.render.fps),
+                    difix_post_pipe=difix_post_pipe,
                 )
             logger.info(f"Saved novel view video for trajectory type: {traj_type} to {save_path}")
             

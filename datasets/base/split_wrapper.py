@@ -222,8 +222,8 @@ class SplitWrapper(torch.utils.data.Dataset):
 
         start_step = cfg.diffusion.difix_start_step
         fix_inter = cfg.diffusion.difix_fix_interval
-        need_shift = False
-        if step >= start_step:
+        need_shift = False# 默认原视角gt
+        if step >= start_step:# 到修复使用开始步才允许融入新视角修复
             difix_epoch_used_time_cur = int(min(
                 ((step - start_step) // fix_inter) + 1,  # Use // for integer division to avoid float
                 cfg.diffusion.epoch_used_times  # Upper limit is 6
@@ -302,7 +302,7 @@ class SplitWrapper(torch.utils.data.Dataset):
                             # depth_image.save(os.path.join("debug/undis", f'{img_idx}_with_blue_depth.png'))
                         
                     
-            if random.random() > 0.6:
+            if random.random() > 0.6:# 每步取随机数，当落在0.6以上(40%概率)，切换到新视角修复
                 need_shift = True
                 mock_dist = cfg.diffusion.dist_max
                 mock_id = difix_epoch_used_time_cur
@@ -310,7 +310,7 @@ class SplitWrapper(torch.utils.data.Dataset):
         downscale_factor = 1 / camera_downscale * self.datasource.downscale_factor
         self.datasource.update_downscale_factor(downscale_factor)
         if need_shift:
-            image_infos, cam_infos = self.datasource.get_image_mock(img_idx, mock_id=mock_id, mock_dist=mock_dist)
+            image_infos, cam_infos = self.datasource.get_image_mock(img_idx, mock_id=mock_id, mock_dist=mock_dist)# 获取新视角修复图像和相机信息
             image_infos["diffusion_type"] = fix_type
             if downscale_factor != 1.0:
                 down_rgb = (
