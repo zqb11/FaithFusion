@@ -13,5 +13,6 @@ ROOT_DIR="$PWD"
 export PYTHONPATH="$ROOT_DIR:$PYTHONPATH"
 
 python tools/eval.py \
-    --resume_from work_dirs/faithfusion/omnire_difix/id_0_cam_0_0_-1/checkpoint_final.pth \
-    
+    --resume_from work_dirs/faithfusion/omnire_difix/id_0_cam_2_0_-1/checkpoint_final.pth \
+    render.render_novel.difix_post=true \
+    render.render_novel.lane_shift_dist=-3.0
